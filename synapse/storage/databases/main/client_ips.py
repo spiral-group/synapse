@@ -664,6 +664,34 @@ class ClientIpWorkerStore(ClientIpBackgroundUpdateStore, MonthlyActiveUsersWorke
                 user_id, access_token, ip, user_agent, device_id, now
             )
 
+    async def spiral_delete_client_ips_for_user(self, user_id: str) -> None:
+        """Delete the IP addresses and user agents kept for a user, for a GDPR
+        erase (Spiral): `user_ips` (otherwise pruned after `user_ips_max_age`)
+        and `user_daily_visits` (never pruned). The user's devices and tokens
+        are already gone, so nothing records them again. Rows still queued in
+        this worker's batch are dropped first so they are not written after;
+        with workers, a batch queued on another one, or one already being
+        flushed, can still land (Spiral runs a single process).
+        """
+        if self._update_on_this_worker:
+            self._batch_row_update = {
+                key: value
+                for key, value in self._batch_row_update.items()
+                if key[0] != user_id
+            }
+
+        def _delete_txn(txn: LoggingTransaction) -> None:
+            self.db_pool.simple_delete_txn(
+                txn, table="user_ips", keyvalues={"user_id": user_id}
+            )
+            self.db_pool.simple_delete_txn(
+                txn, table="user_daily_visits", keyvalues={"user_id": user_id}
+            )
+
+        await self.db_pool.runInteraction(
+            "spiral_delete_client_ips_for_user", _delete_txn
+        )
+
     @wrap_as_background_process("update_client_ips")
     async def _update_client_ips_batch(self) -> None:
         assert self._update_on_this_worker, (

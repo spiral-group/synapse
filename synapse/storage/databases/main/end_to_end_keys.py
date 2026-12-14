@@ -1956,6 +1956,128 @@ class EndToEndKeyWorkerStore(EndToEndKeyBackgroundStore, CacheInvalidationWorker
             signatures,
         )
 
+    async def spiral_delete_e2e_cross_signing_for_user(self, user_id: str) -> list[str]:
+        """Delete a user's cross-signing identity, for a GDPR erase (Spiral).
+
+        Removes every cross-signing key the user ever uploaded, the hidden
+        `devices` rows that reserve those keys' IDs, every signature the
+        user made (of their own devices and keys, and of other users' keys)
+        and every signature others made of the user's keys or devices, the
+        user's `user_signature_stream` rows (which name the users they
+        signed), and the user from other users' rows of that stream (which
+        name them as signed). Upstream keeps all of this on deactivation,
+        erase or not.
+
+        Returns:
+            The IDs (public parts) of the user's master and self-signing keys
+            removed, which upstream announces as device list changes; the
+            user-signing key never goes on that stream.
+        """
+
+        def _delete_txn(txn: LoggingTransaction) -> list[str]:
+            txn.execute(
+                "SELECT keytype, keydata FROM e2e_cross_signing_keys WHERE user_id = ?",
+                (user_id,),
+            )
+            announced_key_ids = sorted(
+                {
+                    next(iter(db_to_json(keydata)["keys"].values()))
+                    for keytype, keydata in txn
+                    if keytype in ("master", "self_signing")
+                }
+            )
+            # Only a user's signatures of their own devices are cached (see
+            # `_get_e2e_cross_signing_signatures_for_devices`).
+            self_signed_device_ids = self.db_pool.simple_select_onecol_txn(
+                txn,
+                table="e2e_cross_signing_signatures",
+                keyvalues={"user_id": user_id, "target_user_id": user_id},
+                retcol="target_device_id",
+            )
+
+            self.db_pool.simple_delete_txn(
+                txn, table="e2e_cross_signing_keys", keyvalues={"user_id": user_id}
+            )
+            self.db_pool.simple_delete_txn(
+                txn, table="devices", keyvalues={"user_id": user_id, "hidden": True}
+            )
+            self.db_pool.simple_delete_txn(
+                txn,
+                table="e2e_cross_signing_signatures",
+                keyvalues={"user_id": user_id},
+            )
+            self.db_pool.simple_delete_txn(
+                txn,
+                table="e2e_cross_signing_signatures",
+                keyvalues={"target_user_id": user_id},
+            )
+            self.db_pool.simple_delete_txn(
+                txn,
+                table="user_signature_stream",
+                keyvalues={"from_user_id": user_id},
+            )
+            # `user_ids` is a JSON list: find the rows whose text holds the
+            # user's JSON string, then rewrite them matching exactly.
+            contains = (
+                "strpos(user_ids, ?) > 0"
+                if isinstance(self.database_engine, PostgresEngine)
+                else "instr(user_ids, ?) > 0"
+            )
+            txn.execute(
+                f"SELECT stream_id, user_ids FROM user_signature_stream WHERE {contains}",
+                (json_encoder.encode(user_id),),
+            )
+            spiral_remove_users_from_signature_stream_txn(txn, {user_id}, txn.fetchall())
+
+            self._invalidate_cache_and_stream(
+                txn, self._get_bare_e2e_cross_signing_keys, (user_id,)
+            )
+            device_ids = sorted(set(self_signed_device_ids))
+            for device_id in device_ids:
+                txn.call_after(
+                    self._get_e2e_cross_signing_signatures_for_device.invalidate,
+                    ((user_id, device_id),),
+                )
+            if device_ids:
+                self._send_invalidation_to_replication_bulk(
+                    txn,
+                    cache_name=self._get_e2e_cross_signing_signatures_for_device.__name__,
+                    key_tuples=[
+                        (json.dumps([user_id, device_id]),) for device_id in device_ids
+                    ],
+                )
+            return announced_key_ids
+
+        return await self.db_pool.runInteraction(
+            "spiral_delete_e2e_cross_signing_for_user", _delete_txn
+        )
+
+
+def spiral_remove_users_from_signature_stream_txn(
+    txn: LoggingTransaction,
+    user_ids: Collection[str],
+    rows: Iterable[tuple[int, str]],
+) -> None:
+    """Take `user_ids` out of the given `user_signature_stream` rows
+    (`(stream_id, user_ids JSON)`), deleting a row whose list empties (Spiral,
+    GDPR erase). A row only tells its signer's devices whose signatures changed,
+    so a reader loses nothing about the users still listed.
+    """
+    for stream_id, signed_json in rows:
+        signed = db_to_json(signed_json)
+        kept = [u for u in signed if u not in user_ids]
+        if len(kept) == len(signed):
+            continue
+        if kept:
+            txn.execute(
+                "UPDATE user_signature_stream SET user_ids = ? WHERE stream_id = ?",
+                (json_encoder.encode(kept), stream_id),
+            )
+        else:
+            txn.execute(
+                "DELETE FROM user_signature_stream WHERE stream_id = ?", (stream_id,)
+            )
+
 
 class EndToEndKeyStore(EndToEndKeyWorkerStore, SQLBaseStore):
     def __init__(

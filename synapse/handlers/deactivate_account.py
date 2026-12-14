@@ -194,6 +194,17 @@ class DeactivateAccountHandler:
             logger.info("Marking %s as erased", user_id)
             await self.store.mark_user_erased(user_id)
 
+            # Spiral: an erase also removes the cross-signing identity (its
+            # keys, every signature by or of the user, the stream of whom they
+            # signed) and the IP addresses kept for the user. Upstream keeps
+            # them, erase or not; a deactivation without erase still does.
+            removed_key_ids = (
+                await self.store.spiral_delete_e2e_cross_signing_for_user(user_id)
+            )
+            if removed_key_ids:
+                await self._device_handler.notify_device_update(user_id, removed_key_ids)
+            await self.store.spiral_delete_client_ips_for_user(user_id)
+
         # Reject all pending invites and knocks for the user, so that the
         # user doesn't show up in the "invited" section of rooms' members list.
         await self._reject_pending_invites_and_knocks_for_user(user_id)
