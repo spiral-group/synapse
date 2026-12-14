@@ -13,9 +13,20 @@ New Vector Ltd. and their contributors, licensed under the GNU Affero
 General Public License v3.0 only (LICENSE-AGPL-3.0). LICENSE-COMMERCIAL is
 Element's notice for its own code.
 
-The Spiral authors modified it in 2026, with five patches on top of the
-upstream tag v1.165.0, one commit each, and one module, spiral/modules/; `git log v1.165.0..` lists them
-and `git diff v1.165.0` shows every change. The modified work is
-distributed under the same licence. It is the source of the homeserver
-Spiral's users reach over the network (AGPL-3.0 section 13): the image
-tagged v1.165.0-spiral.1, built with spiral/Dockerfile.
+The Spiral authors modified it in 2026, with seven patches on top of the
+upstream tag v1.165.0, one commit each, and two modules in spiral/modules/;
+`git log v1.165.0..` lists them and `git diff v1.165.0` shows every change:
+
+- 0001: the sliding sync endpoint honours set_presence (MSC4186);
+- 0002: a user can hide their presence;
+- 0004: an appservice gets every to-device message in its range;
+- 0006: an appservice keeps its to-device messages while it is down;
+- 0007: an appservice can hold its users' presence;
+- 0008: an erase removes the cross-signing identity and client IPs;
+- 0009: the not-translated marker (com.spiral.tool.skipped) never notifies;
+- spiral_post_guard: a spam-checker module for Interactive Post events;
+- spiral_member_hints: a module for the functional members hint (MSC4171).
+
+The modified work is distributed under the same licence. It is the source
+of the homeserver Spiral's users reach over the network (AGPL-3.0 section
+13): the image tagged v1.165.0-spiral.3, built with spiral/Dockerfile.

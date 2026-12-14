@@ -1,8 +1,9 @@
 # The build context for spiral/Dockerfile (Docker reads this file instead of
 # the repository's .dockerignore when building with -f spiral/Dockerfile):
-# only what the recipe copies, the Python package and the module.
+# only what the recipe copies, the Python package and the two modules.
 *
 !synapse
 !spiral/modules/spiral_post_guard.py
+!spiral/modules/spiral_member_hints.py
 synapse/*.so
 **/__pycache__
