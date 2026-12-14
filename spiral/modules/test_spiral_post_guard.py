@@ -29,7 +29,6 @@ Synapse on 2026-10-20, see the commit):
 """
 
 import asyncio
-import enum
 import logging
 import os
 import sys
@@ -38,33 +37,9 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-try:
-    import synapse  # noqa: F401
+import synapse_stub  # noqa: E402
 
-    REAL_SYNAPSE = True
-except ImportError:
-    REAL_SYNAPSE = False
-
-    class _Codes(str, enum.Enum):
-        FORBIDDEN = "M_FORBIDDEN"
-        BAD_JSON = "M_BAD_JSON"
-        TOO_LARGE = "M_TOO_LARGE"
-
-    class _ModuleApi:
-        pass
-
-    _errors = types.ModuleType("synapse.api.errors")
-    _errors.Codes = _Codes
-    _module_api = types.ModuleType("synapse.module_api")
-    _module_api.NOT_SPAM = "NOT_SPAM"
-    _module_api.ModuleApi = _ModuleApi
-    for _name, _mod in {
-        "synapse": types.ModuleType("synapse"),
-        "synapse.api": types.ModuleType("synapse.api"),
-        "synapse.api.errors": _errors,
-        "synapse.module_api": _module_api,
-    }.items():
-        sys.modules[_name] = _mod
+REAL_SYNAPSE = synapse_stub.install()
 
 import spiral_post_guard as guard  # noqa: E402
 from synapse.api.errors import Codes  # noqa: E402
