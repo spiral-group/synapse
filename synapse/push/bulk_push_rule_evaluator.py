@@ -59,6 +59,11 @@ from synapse.util.caches import register_cache
 from synapse.util.metrics import measure_func
 from synapse.visibility import filter_event_for_clients_with_state
 
+# Spiral: room facts that never notify anyone, whatever a user's push rules
+# say (the «not translated» marker, sent in cleartext into encrypted rooms
+# too). A room set to «All messages» would otherwise push and count every one.
+SPIRAL_SILENT_EVENT_TYPES = frozenset({"com.spiral.tool.skipped"})
+
 if TYPE_CHECKING:
     from synapse.server import HomeServer
 
@@ -373,6 +378,7 @@ class BulkPushRuleEvaluator:
         if (
             not event.internal_metadata.is_notifiable()
             or event.room_id in self.hs.config.server.rooms_to_exclude_from_sync
+            or event.type in SPIRAL_SILENT_EVENT_TYPES
         ):
             # Push rules for events that aren't notifiable can't be processed by this and
             # we want to skip push notification actions for historical messages
